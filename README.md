@@ -124,14 +124,86 @@ Podczas testowania wersji bazowej zidentyfikowałem następujące problemy:
 ![Przykład połączenia znaku z tłem podczas zamknięcia morfologicznego](assets/trudny_przypadek.png)
 
 
-## Dalszy rozwój – etap 3
+## Optymalizacja potoku – etap 3
 
-- [ ] Poprawa segmentacji i adaptacyjny dobór parametrów operacji morfologicznych.
-- [ ] Przygotowanie masek wzorcowych (ground truth) dla 10 zdjęć i porównanie jakości segmentacji za pomocą IoU.
-- [ ] Analiza korelacji, selekcja cech i poprawa sposobu ich wyznaczania.
-- [ ] Strojenie hiperparametrów SVM z wykorzystaniem Grid Search i walidacji krzyżowej.
-- [ ] Porównanie wersji bazowej z wersją zoptymalizowaną oraz ocena skuteczności całego potoku.
+Na podstawie problemów zidentyfikowanych podczas testowania wersji bazowej przeprowadziłem szereg eksperymentów mających na celu poprawę jakości segmentacji, optymalizację wektora cech oraz dobór hiperparametrów klasyfikatora SVM.
 
+### 1. Optymalizacja segmentacji
+
+Zmniejszyłem rozmiar jądra zamknięcia morfologicznego z 5×5 do 3×3 oraz obniżyłem próg minimalnej powierzchni wykrywanych konturów z 0,1% do 0,05% powierzchni obrazu. Wprowadzone zmiany pozwoliły na wyodrębnienie 10 dodatkowych ROI z wcześniej odrzuconych zdjęć.
+
+W celu oceny wpływu rozmiaru jądra na jakość segmentacji przygotowałem ręcznie maski wzorcowe (Ground Truth) dla 11 zdjęć oraz porównałem uzyskane wyniki za pomocą współczynnika IoU (Intersection over Union).
+
+| Zamknięcie morfologiczne | Średnie IoU | Mediana IoU |
+|---|---:|---:|
+| 5×5 | 0,8500 | 0,9372 |
+| 3×3 | 0,7791 | 0,9372 |
+
+Zmniejszenie rozmiaru jądra pozwoliło w niektórych przypadkach ograniczyć problem łączenia znaków z tłem, jednak pogorszyło segmentację części niewielkich znaków. Wyniki wskazują na zasadność dalszych badań nad adaptacyjnym doborem parametrów operacji morfologicznych.
+
+### 2. Optymalizacja wektora cech
+
+W celu ograniczenia wpływu tła na wartości wyznaczanych cech oraz redukcji wymiarowości wektora przeprowadziłem:
+
+- Modyfikację sposobu wyznaczania liczby Eulera poprzez ograniczenie analizowanego obszaru do wnętrza głównego konturu znaku.
+- Analizę korelacji pomiędzy cechami z wykorzystaniem współczynnika korelacji Pearsona.
+- Analizę istotności cech metodami Mutual Information oraz Permutation Importance.
+- Porównanie skuteczności klasyfikacji dla różnych liczebności wektora cech.
+- Analizę stabilności wyboru cech w kolejnych podziałach danych.
+
+Ostatecznie wybrałem **12 spośród 30 cech**, uzyskując redukcję wymiarowości wektora o **60%**.
+
+### 3. Strojenie klasyfikatora SVM
+
+Przeprowadziłem strojenie hiperparametrów klasyfikatora z wykorzystaniem metod Grid Search oraz Randomized Search.
+
+Analizie poddałem:
+
+- Rodzaj jądra klasyfikatora (liniowe, wielomianowe, RBF).
+- Parametr regularyzacji C.
+- Parametr gamma.
+- Wpływ wag klas (class_weight).
+
+W ramach Grid Search przetestowałem 55 konfiguracji hiperparametrów. Dodatkowo zastosowałem zagnieżdżoną walidację krzyżową w celu oceny skuteczności strojenia metodą Randomized Search.
+
+Strojenie nie przyniosło dalszej poprawy skuteczności klasyfikacji, dlatego pozostawiłem parametry bazowe klasyfikatora SVM (kernel='rbf', C=1, gamma='scale').
+
+### 4. Walidacja i porównanie wyników
+
+Do oceny skuteczności poszczególnych optymalizacji wykorzystałem powtarzaną pięciokrotną walidację krzyżową (20 powtórzeń).
+
+Ze względu na możliwość występowania kilku różnych znaków drogowych na jednym zdjęciu zastosowałem StratifiedGroupKFold z grupowaniem próbek według identyfikatora zdjęcia. Pozwala to zapobiec jednoczesnemu występowaniu ROI pochodzących z tego samego obrazu w zbiorze treningowym i walidacyjnym.
+
+| Wariant | Liczba cech | Średnie accuracy |
+|---|---:|---:|
+| Wersja bazowa | 30 | 86,10% |
+| Poprawiony sposób wyznaczania liczby Eulera | 30 | 87,85% |
+| Selekcja cech | 12 | **92,07%** |
+| Strojenie SVM | 12 | 91,88% |
+
+### Podsumowanie optymalizacji
+
+- Redukcja liczby cech z 30 do 12 (60%).
+- Wzrost średniej dokładności klasyfikacji w walidacji krzyżowej o 5,97 p.p.
+- Zmniejszenie odchylenia standardowego dokładności z 5,70 do 5,10 p.p.
+- Ograniczenie wpływu elementów tła na wyznaczanie liczby Eulera.
+
+Na wydzielonym zbiorze testowym klasyfikator wykorzystujący 12 cech uzyskał accuracy **88,24%** oraz F1-score macro **85,04%**.
+
+## Dalszy rozwój
+
+W kolejnych etapach projektu planuję skupić się na dalszej optymalizacji segmentacji oraz automatyzacji procesu wykrywania i rozpoznawania znaków drogowych.
+
+Ze względu na skalowanie obrazów do maksymalnego wymiaru 800 pikseli zastosowanie filtra Gaussa o rozmiarze 5×5 może prowadzić do utraty istotnych szczegółów, szczególnie w przypadku niewielkich znaków drogowych. Potencjalnym rozwiązaniem jest zmniejszenie rozmiaru jądra filtra do 3×3, co może pozwolić na zachowanie większej liczby szczegółów oraz ograniczenie rozmywania krawędzi znaków.
+
+Dalsze kierunki rozwoju projektu obejmują:
+
+- [ ] Analizę wpływu rozmiaru jądra filtra Gaussa na jakość segmentacji.
+- [ ] Adaptacyjny dobór parametrów operacji morfologicznych.
+- [ ] Rozszerzenie zbioru danych o dodatkowe zdjęcia oraz nowe klasy znaków drogowych.
+- [ ] Automatyzację wyboru ROI oraz odrzucania obiektów tła.
+- [ ] Zmiana sposobu etykietowania znaków poprzez zapisywanie ich współrzędnych na oryginalnych zdjęciach zamiast indeksów wykrytych ROI.
+- [ ] Ocenę skuteczności całego potoku wykrywania i klasyfikacji znaków na niezależnym zbiorze zdjęć.
 ## Uruchomienie projektu
 
 Notebooki znajdują się w katalogu [`notebooks/`](notebooks/). Aktualna implementacja jest przygotowana do pracy w Google Colab.
